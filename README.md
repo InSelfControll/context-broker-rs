@@ -320,7 +320,7 @@ CONTEXT_BROKER_STORAGE=obsidian CONTEXT_BROKER_OBSIDIAN_VAULT=/srv/obsidian/vaul
 context-broker-rs
 ```
 
-- **Confined to one folder.** `CONTEXT_BROKER_PROJECT_ROOT` is required, and a `project_root` argument outside it is refused, so a remote caller cannot point the server at other folders.
+- **Confined to one folder.** `CONTEXT_BROKER_PROJECT_ROOT` is required, and no `project_root` argument reaches outside it, so a remote caller cannot point the server at other folders. A full path from the caller's own machine is ignored and the served folder answers; a relative one that climbs out is refused.
 - **`read_file`.** Remote clients cannot open files themselves, so this mode adds a tool that returns numbered lines of a file inside the project, through the same secret filter as search.
 - **Keeping a remote copy of the vault in step.** `scripts/vault-sync.sh` is a small two-way sync through a git remote: run `vault-sync.sh init <vault> <remote-url>` once on each machine, then `vault-sync.sh <vault>` from a timer. Notes merge line by line and keep both sides' lines; every change stays in the git history.
 - **Allowed addresses.** `CONTEXT_BROKER_HTTP_ALLOW_IPS` (addresses or CIDR ranges, comma separated) refuses every caller whose address is not listed. The caller is the connection's own address; only for a proxy on the same machine (a Cloudflare tunnel) is the `CF-Connecting-IP` header believed instead, so a direct caller cannot claim another address.

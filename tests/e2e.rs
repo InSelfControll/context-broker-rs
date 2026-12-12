@@ -654,9 +654,15 @@ fn remote_http(base: &Path, root: &Path, storage: &Path, log: &Path) {
 
     // The project is the configured one; a caller cannot point the server anywhere else.
     assert!(call("search_context", json!({"query": "charge credit card", "top_k": 1})).0.contains("### src/billing.py"));
-    for outside in [base.to_str().unwrap(), "/etc", "../.."] {
+    for outside in ["../..", "src/../..", "no-such-folder"] {
         let (text, is_error) = call("search_context", json!({"query": "x", "project_root": outside}));
         assert!(is_error && text.contains("project_root must be inside"), "{text}");
+    }
+    // A full path from the caller's own machine is not an error: the served folder answers, as
+    // when project_root is left out. It never reaches the folder it names, existing or not.
+    for foreign in [base.to_str().unwrap(), "/etc", "/home/someone/project", "~/project", "C:\\Users\\someone\\project"] {
+        let (text, is_error) = call("search_context", json!({"query": "charge credit card", "top_k": 1, "project_root": foreign}));
+        assert!(!is_error && text.contains("### src/billing.py"), "{foreign}: {text}");
     }
     let (file, _) = call("read_file", json!({"path": "src/billing.py", "start_line": 4, "max_lines": 2}));
     assert_eq!(file, "src/billing.py · lines 4-5 of 6\n4: def refund_payment(invoice):\n5:     \"\"\"Return money to the customer.\"\"\"");

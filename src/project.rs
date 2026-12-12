@@ -32,6 +32,13 @@ pub fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
     if resolved.starts_with(root) { Ok(resolved) } else { Err(format!("outside the project: {path}")) }
 }
 
+/// True for a path that starts at a filesystem root or a home folder on any system: `/home/me/app`,
+/// `~/app`, `C:\Users\me\app`, `\\server\share`.
+fn is_full_path(path: &str) -> bool {
+    let path = path.trim().as_bytes();
+    matches!(path.first(), Some(b'/' | b'\\' | b'~')) || (path.len() > 2 && path[0].is_ascii_alphabetic() && path[1] == b':' && matches!(path[2], b'/' | b'\\'))
+}
+
 /// Explicit argument, then `CONTEXT_BROKER_PROJECT_ROOT`, then marker detection, then CWD.
 pub fn resolve_root(explicit: &str) -> Result<PathBuf, String> {
     if let Some(locked) = LOCKED_ROOT.get() {
@@ -40,7 +47,14 @@ pub fn resolve_root(explicit: &str) -> Result<PathBuf, String> {
         }
         // A sub-folder of the served one, but never a hidden one: as a root, `.git` or `.ssh`
         // would make its own files look like ordinary project files.
-        let root = inside(locked, explicit).map_err(|_| format!("project_root must be inside {}", locked.display()))?;
+        let root = match inside(locked, explicit) {
+            Ok(root) => root,
+            // A full path from elsewhere is the caller's own folder on its own machine (agents
+            // pass their working directory by habit). It names nothing here, so the call gets
+            // the served folder, exactly as if the argument had been left out.
+            Err(_) if is_full_path(explicit) => return Ok(locked.clone()),
+            Err(_) => return Err(format!("project_root must be inside {}", locked.display())),
+        };
         if in_hidden_folder(locked, &root) {
             return Err(format!("project_root cannot be a hidden folder: {explicit}"));
         }
