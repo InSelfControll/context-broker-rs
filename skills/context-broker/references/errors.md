@@ -5,7 +5,7 @@ An error reply starts with `Error:`. The common ones:
 
 | Reply | What to do |
 |---|---|
-| `project_root must be inside <folder>` | Remote broker. Call again without `project_root`. |
+| `project_root must be inside <folder>` | Check the spelling of the server subfolder and that it exists inside the served folder. Omit `project_root` only if you intend to use the whole served folder. |
 | `all_projects is not available over HTTP` | Remote broker. Call `export_memory` without `all_projects`. |
 | `no indexable files found in ...` | Wrong folder, or a project with no supported file types. Check the root in the message. |
 | `No stored messages for session '<id>'.` | The id is wrong. Find it with `load_cross_session_context`. |

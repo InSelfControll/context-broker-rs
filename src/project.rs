@@ -32,10 +32,24 @@ pub fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
     if resolved.starts_with(root) { Ok(resolved) } else { Err(format!("outside the project: {path}")) }
 }
 
+/// Recognize client paths before filesystem lookup. A missing server subfolder must
+/// fail, or a typo could redirect a memory write to the whole project's store.
+fn is_foreign_root(locked: &Path, path: &str) -> bool {
+    let candidate = Path::new(path);
+    if candidate.is_absolute() {
+        // The configured path may be a symlink to the canonical locked root.
+        return !candidate.starts_with(locked)
+            && !std::env::var_os("CONTEXT_BROKER_PROJECT_ROOT").is_some_and(|root| candidate.starts_with(root));
+    }
+    path == "~" || path.starts_with("~/") || path.starts_with("~\\") || path.starts_with("\\\\")
+        || matches!(path.as_bytes(), [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic())
+}
+
 /// Explicit argument, then `CONTEXT_BROKER_PROJECT_ROOT`, then marker detection, then CWD.
 pub fn resolve_root(explicit: &str) -> Result<PathBuf, String> {
     if let Some(locked) = LOCKED_ROOT.get() {
-        if explicit.trim().is_empty() {
+        let explicit = explicit.trim();
+        if explicit.is_empty() || is_foreign_root(locked, explicit) {
             return Ok(locked.clone());
         }
         // A sub-folder of the served one, but never a hidden one: as a root, `.git` or `.ssh`
