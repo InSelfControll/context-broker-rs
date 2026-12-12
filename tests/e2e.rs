@@ -654,16 +654,25 @@ fn remote_http(base: &Path, root: &Path, storage: &Path, log: &Path) {
 
     // The project is the configured one; a caller cannot point the server anywhere else.
     assert!(call("search_context", json!({"query": "charge credit card", "top_k": 1})).0.contains("### src/billing.py"));
-    for outside in ["../..", "src/../..", "no-such-folder"] {
+    for outside in ["../..", "src/../..", "no-such-folder", "~draft", r"\relative", r"C:relative"] {
         let (text, is_error) = call("search_context", json!({"query": "x", "project_root": outside}));
         assert!(is_error && text.contains("project_root must be inside"), "{text}");
     }
     // A full path from the caller's own machine is not an error: the served folder answers, as
     // when project_root is left out. It never reaches the folder it names, existing or not.
-    for foreign in [base.to_str().unwrap(), "/etc", "/home/someone/project", "~/project", "C:\\Users\\someone\\project"] {
+    for foreign in [base.to_str().unwrap(), "/etc", "/home/someone/project", "~/project", r"C:\Users\someone\project", r"\\server\share\project"] {
         let (text, is_error) = call("search_context", json!({"query": "charge credit card", "top_k": 1, "project_root": foreign}));
         assert!(!is_error && text.contains("### src/billing.py"), "{foreign}: {text}");
     }
+    // A literal directory named ~ must not capture a client home path.
+    std::fs::create_dir_all(root.join("~/project")).unwrap();
+    assert!(!call("read_file", json!({"project_root": "~/project", "path": "src/billing.py"})).1);
+    // An invalid absolute server path must never redirect a write into root memory.
+    for invalid in [root.join("missing"), root.join("src/../.."), root.join(".hidden/missing")] {
+        let (text, is_error) = call("record_session", json!({"project_root": invalid, "session_id": "wrong-root", "turns": [{"user": "test", "assistant": "reply"}]}));
+        assert!(is_error && text.contains("project_root must be inside"), "{invalid:?}: {text}");
+    }
+    assert!(call("load_chat_context", json!({"session_id": "wrong-root"})).0.contains("No stored messages"));
     let (file, _) = call("read_file", json!({"path": "src/billing.py", "start_line": 4, "max_lines": 2}));
     assert_eq!(file, "src/billing.py · lines 4-5 of 6\n4: def refund_payment(invoice):\n5:     \"\"\"Return money to the customer.\"\"\"");
     for blocked in ["../storage/no-obsidian.json", "/etc/hostname", ".env", "src/settings.py", "src/missing.py"] {
@@ -683,10 +692,14 @@ fn remote_http(base: &Path, root: &Path, storage: &Path, log: &Path) {
         let (text, is_error) = call("read_file", json!({"project_root": sub_root, "path": path}));
         assert!(is_error && !text.contains("example.com"), "{sub_root}/{path}: {text}");
     }
-    let (text, is_error) = call("search_context", json!({"query": "remote origin", "project_root": ".git"}));
-    assert!(is_error && text.contains("hidden folder"), "{text}");
-    let (_, is_error) = call("read_file", json!({"project_root": "src", "path": "billing.py"}));
-    assert!(!is_error, "an ordinary sub-folder still works as a root");
+    for hidden in [PathBuf::from(".git"), root.join(".git")] {
+        let (text, is_error) = call("search_context", json!({"query": "remote origin", "project_root": hidden}));
+        assert!(is_error && text.contains("hidden folder"), "{text}");
+    }
+    for sub_root in [PathBuf::from("src"), root.join("src")] {
+        let (_, is_error) = call("read_file", json!({"project_root": sub_root, "path": "billing.py"}));
+        assert!(!is_error, "an ordinary sub-folder still works as a root");
+    }
     std::fs::remove_dir_all(root.join(".git")).unwrap();
     std::fs::remove_file(root.join("src/client.js")).unwrap();
     // Exporting every project's memory would reach past the served folder.

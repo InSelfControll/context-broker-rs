@@ -24,7 +24,7 @@ An MCP server for search and memory in one project. Replies are short plain text
 
 ## Rules
 
-- **Leave `project_root` out.** The server detects it. A remote broker serves one folder of its own machine: it ignores a full path from yours and answers from that folder, and refuses a relative path that is not inside it (`project_root must be inside ...`: call again without it).
+- **Leave `project_root` out** to use the detected root. A remote broker ignores full paths from your machine. To work in a server subfolder, pass its relative path. If it is refused, correct the path before retrying so writes go to the intended project.
 - **Search by meaning first, exact text second.** Phrase `search_context` as a full question. In its reply `@L30` means lines were skipped and the next line is line 30; open the file there for more.
 - **"Related past work" is a lead, not a fact.** Check it against the current code.
 - **Secret-looking files are never read** (`.env`, keys, `API_KEY=` lines). Their absence from results proves nothing.

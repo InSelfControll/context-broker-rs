@@ -60,8 +60,9 @@ WantedBy=multi-user.target
 ```
 
 - `CONTEXT_BROKER_PROJECT_ROOT` is required in HTTP mode. Every call is confined to it. A
-  `project_root` argument may name a folder inside it; one that climbs out (`../..`) or names a
-  hidden folder (`.git`, `.ssh`, `.context-broker`) is refused. A full path from somewhere else,
+  relative path or an absolute path under the served folder must name an existing directory
+  inside it. Missing directories, paths that climb out (`../..`) and hidden folders
+  (`.git`, `.ssh`, `.context-broker`) are refused, including for memory writes. A full path from somewhere else,
   such as the working directory an agent on another machine passes by habit
   (`/home/me/project`, `C:\Users\me\project`), is ignored: the call gets the served folder, as
   if `project_root` had been left out. `export_memory` with `all_projects` is not available.
