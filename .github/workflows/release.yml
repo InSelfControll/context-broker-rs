@@ -5,12 +5,8 @@ name: Release
 #   - macOS on Apple silicon (aarch64)
 #   - The Nix flake on all three, for NixOS and nix-darwin users
 #
-# When it runs:
-#   - A push to main that raises the version in Cargo.toml releases that version
-#     automatically (tag v<version>), once every build and test has passed.
-#   - Pushing a tag like v1.2.3 by hand releases it the same way.
-#   - Pull requests that touch the code or the build are built and tested, not released.
-#   - "Run workflow" in the Actions tab builds everything without releasing.
+# Every successful build verifies the release archives. Pushes to main and matching
+# v* tags also publish them. PRs targeting main must use a fresh version.
 on:
   push:
     branches: [main]
@@ -29,48 +25,30 @@ concurrency:
 
 jobs:
   plan:
-    name: Decide whether to release
+    name: Check release version
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.plan.outputs.tag }}
-      release: ${{ steps.plan.outputs.release }}
-      build: ${{ steps.plan.outputs.build }}
     steps:
       - uses: actions/checkout@v4
       - id: plan
-        env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          REF_NAME: ${{ github.ref_name }}
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n1)
           tag="v$version"
-          release=false
-          if [[ $REF == refs/tags/v* ]]; then
-            # A hand-pushed tag must match the version the binaries report.
-            [[ $REF_NAME == "$tag" ]] || { echo "::error::tag $REF_NAME does not match Cargo.toml version $version"; exit 1; }
-            release=true
-          elif [[ $EVENT == push && $REF == refs/heads/main ]]; then
-            # A version that has no release yet means the version was raised: release it.
-            if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
-              echo "$tag is already released; nothing to release"
-            else
-              release=true
+          if [[ $GITHUB_REF == refs/tags/v* ]]; then
+            [[ $GITHUB_REF_NAME == "$tag" ]] || { echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml version $version"; exit 1; }
+          elif [[ $GITHUB_BASE_REF == main || $GITHUB_EVENT_NAME == push ]]; then
+            existing=$(git ls-remote --tags origin "refs/tags/$tag")
+            if [[ -n $existing ]]; then
+              echo "::error::$tag already exists. Bump the package version in Cargo.toml and Cargo.lock before merging."
+              exit 1
             fi
           fi
-          # A push to main without a new version was already built and tested in its pull
-          # request: skip the (macOS-heavy) matrix then.
-          build=true
-          if [[ $EVENT == push && $REF == refs/heads/main && $release == false ]]; then build=false; fi
-          echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "release=$release" >> "$GITHUB_OUTPUT"
-          echo "version $version, tag $tag, release $release"
 
   build:
     name: ${{ matrix.target }}
     needs: plan
-    if: needs.plan.outputs.build == 'true'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -147,7 +125,6 @@ jobs:
   nix:
     name: nix (${{ matrix.system }})
     needs: plan
-    if: needs.plan.outputs.build == 'true'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -173,9 +150,8 @@ jobs:
             | tee /dev/stderr | grep -q '"name":"context-broker"'
 
   release:
-    name: Publish ${{ needs.plan.outputs.tag }}
+    name: Release ${{ needs.plan.outputs.tag }}
     needs: [plan, build, nix]
-    if: needs.plan.outputs.release == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -184,7 +160,15 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Verify all release archives
+        working-directory: dist
+        run: |
+          for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl aarch64-apple-darwin; do
+            archive="context-broker-$target.tar.gz"
+            sha256sum "$archive" | diff - "$archive.sha256"
+          done
       - name: Create the release
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
