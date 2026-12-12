@@ -431,7 +431,11 @@ cargo test --release
 
 One end-to-end test drives the real binary over MCP stdio through every tool, the secret and ignore policies, incremental indexing and persistence across a restart. It needs the embedding model (found in the Hugging Face cache, or downloaded once).
 
-Releases are built by the `Release` GitHub Actions workflow (`.github/workflows/release.yml`): static Linux binaries for x86-64 and ARM64, an Apple-silicon macOS binary, and the Nix flake on all three platforms, each built and tested. Raising `version` in `Cargo.toml` on `main` publishes that version as a release (tag `v<version>`) once everything passes; pushing a matching `v*` tag does the same. Pull requests are built and tested without releasing, and "Run workflow" in the Actions tab builds everything on demand. To build one yourself: `rustup target add x86_64-unknown-linux-musl`, install a musl C compiler (`musl-tools` on Debian/Ubuntu), then `cargo build --release --target x86_64-unknown-linux-musl`.
+The [Release workflow](.github/workflows/release.yml) builds and tests static Linux binaries for x86-64 and ARM64, an Apple-silicon macOS binary, and the Nix flake on all three platforms. The final stage verifies all three archives against their SHA-256 checksums.
+
+For code or build changes targeting `main`, bump the package version in `Cargo.toml` and `Cargo.lock` before merging. CI rejects an existing version tag. A successful push to `main` publishes `v<version>` automatically. Pushing a matching version tag also publishes a release. Pull requests and manual runs verify the release without publishing it.
+
+To build one yourself: `rustup target add x86_64-unknown-linux-musl`, install a musl C compiler (`musl-tools` on Debian/Ubuntu), then `cargo build --release --target x86_64-unknown-linux-musl`.
 
 To rebuild the demo GIF: `uv run --with pillow python docs/assets/make_gif.py`.
 
